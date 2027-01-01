@@ -1,0 +1,14 @@
+name = "idv-tactical-companion"
+pages_build_output_dir = "dist"
+compatibility_date = "2026-01-01"
+
+# 在 Cloudflare Dashboard 或 wrangler 创建 D1 数据库后，将 database_id 替换为实际值：
+# wrangler d1 create idv-tactical-db
+[[d1_databases]]
+binding = "DB"
+database_name = "idv-tactical-db"
+database_id = "YOUR_D1_DATABASE_ID"
+
+# 请勿在此处填写明文密码，请使用 Secrets 配置环境变量：
+# wrangler pages secret put SETTINGS_PASSWORD
+# wrangler pages secret put SESSION_SECRET
