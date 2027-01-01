@@ -43,7 +43,7 @@ import {
   saveUserPreferences,
   type ThemePreference,
 } from './utils/storage';
-import { parseVoiceCommand } from './utils/voiceParser';
+import { parseVoiceCommands } from './utils/voiceParser';
 
 const SPAWN_CYCLE: CipherMarkState[] = ['unknown', 'present', 'absent'];
 
@@ -244,7 +244,12 @@ export default function App() {
   };
 
   const handleTriggerTrait = useCallback(
-    (traitId: string, forcePhase?: 'initial' | 'regular', customSeconds?: number) => {
+    (
+      traitId: string,
+      forcePhase?: 'initial' | 'regular',
+      customSeconds?: number,
+      silent = false
+    ) => {
       const trait = config.traits.find((t) => t.id === traitId);
       if (!trait) return;
       const phase = forcePhase ?? cooldownPhase;
@@ -270,9 +275,11 @@ export default function App() {
         ...prev.filter((item) => item.sourceId !== trait.id || item.category !== 'trait'),
       ]);
       setCooldownPhase('regular');
-      playAlertChime('record');
-      speakChinese(`已记录${trait.name}，${duration}秒后提醒`, speechEnabledRef.current);
-      setToast(`已记录 ${baseLabel}（${duration}s）`);
+      if (!silent) {
+        playAlertChime('record');
+        speakChinese(`已记录${trait.name}，${duration}秒后提醒`, speechEnabledRef.current);
+        setToast(`已记录 ${baseLabel}（${duration}s）`);
+      }
     },
     [config.traits, cooldownPhase]
   );
@@ -285,7 +292,8 @@ export default function App() {
       cooldown: number,
       initialCooldown: number,
       alertBefore: number,
-      forcePhase?: 'initial' | 'regular'
+      forcePhase?: 'initial' | 'regular',
+      silent = false
     ) => {
       const phase = forcePhase ?? cooldownPhase;
       const useInitial = phase === 'initial' && initialCooldown > 0;
@@ -310,9 +318,11 @@ export default function App() {
         ...prev.filter((item) => item.sourceId !== skillId || item.category !== 'skill'),
       ]);
       setCooldownPhase('regular');
-      playAlertChime('record');
-      speakChinese(`已记录${skillName}，${duration}秒后就绪`, speechEnabledRef.current);
-      setToast(`已记录 ${label}（${duration}s）`);
+      if (!silent) {
+        playAlertChime('record');
+        speakChinese(`已记录${skillName}，${duration}秒后就绪`, speechEnabledRef.current);
+        setToast(`已记录 ${label}（${duration}s）`);
+      }
     },
     [cooldownPhase]
   );
@@ -413,90 +423,125 @@ export default function App() {
         (item, idx, arr) => Boolean(item) && arr.indexOf(item) === idx
       );
       const parseOptions = { preferBan: stageRef.current === 'ban' };
-      let action = parseVoiceCommand(rawText, config, currentMap, lockedHunterId, parseOptions);
-      if (action.type === 'unknown') {
-        for (const candidate of candidates) {
-          const parsed = parseVoiceCommand(
-            candidate,
-            config,
-            currentMap,
-            lockedHunterId,
-            parseOptions
-          );
-          if (parsed.type !== 'unknown') {
-            action = parsed;
-            break;
-          }
+
+      // 从所有候选中挑选解析出有效指令数量最多的一条（数量相同时保留置信度更高的候选）
+      let actions = parseVoiceCommands(rawText, config, currentMap, lockedHunterId, parseOptions);
+      for (const candidate of candidates.slice(1)) {
+        const parsed = parseVoiceCommands(
+          candidate,
+          config,
+          currentMap,
+          lockedHunterId,
+          parseOptions
+        );
+        if (parsed.length > actions.length) {
+          actions = parsed;
         }
       }
-      switch (action.type) {
-        case 'trigger_trait':
-          handleTriggerTrait(action.traitId, undefined, action.customSeconds);
-          break;
-        case 'trigger_skill': {
-          const allSkills = [
-            ...config.hunters.flatMap((h) => h.skills),
-            ...config.survivors.flatMap((s) => s.skills),
-          ];
-          const matched = allSkills.find((sk) => sk.id === action.skillId);
-          handleTriggerSkill(
-            action.ownerName,
-            action.skillId,
-            action.skillName,
-            action.cooldown,
-            matched?.initialCooldown ?? 0,
-            action.alertBefore
-          );
-          break;
+
+      if (actions.length === 0) {
+        setToast(`未识别语音：${rawText}`);
+        return;
+      }
+
+      const isBatch = actions.length > 1;
+      const allSkills = [
+        ...config.hunters.flatMap((h) => h.skills),
+        ...config.survivors.flatMap((s) => s.skills),
+      ];
+      let hasTimerRecord = false;
+      const summaries: string[] = [];
+
+      for (const action of actions) {
+        switch (action.type) {
+          case 'trigger_trait':
+            handleTriggerTrait(action.traitId, undefined, action.customSeconds, isBatch);
+            hasTimerRecord = true;
+            summaries.push(action.label);
+            break;
+          case 'trigger_skill': {
+            const matched = allSkills.find((sk) => sk.id === action.skillId);
+            handleTriggerSkill(
+              action.ownerName,
+              action.skillId,
+              action.skillName,
+              action.cooldown,
+              matched?.initialCooldown ?? 0,
+              action.alertBefore,
+              undefined,
+              isBatch
+            );
+            hasTimerRecord = true;
+            summaries.push(action.skillName);
+            break;
+          }
+          case 'add_reminder': {
+            const newTimer: ActiveTimer = {
+              id: makeId('r'),
+              label: action.label,
+              category: 'reminder',
+              totalSeconds: action.seconds,
+              remainingSeconds: action.seconds,
+              startedAtMatchSec: matchSecondsRef.current,
+              startedAtRealMs: Date.now(),
+              alertBefore: action.seconds >= 20 ? config.defaultAlertBeforeSeconds : 0,
+              warnedBefore: false,
+              alertedReady: false,
+              paused: false,
+            };
+            setActiveTimers((prev) => [newTimer, ...prev]);
+            hasTimerRecord = true;
+            if (!isBatch) {
+              playAlertChime('record');
+              speakChinese(`已设置${action.label}，${action.seconds}秒后提醒`, speechEnabledRef.current);
+              setToast(`已设置 ${action.label}（${action.seconds}s）`);
+            } else {
+              summaries.push(action.label);
+            }
+            break;
+          }
+          case 'mark_cipher':
+            setPointState(action.pointId, action.state);
+            summaries.push(action.pointName);
+            break;
+          case 'reset_ciphers':
+            handleResetCiphers();
+            summaries.push('重置电机');
+            break;
+          case 'announce_ciphers':
+            handleAnnounceCiphers();
+            break;
+          case 'ban_survivor':
+            handleToggleBanSurvivor(action.survivorId);
+            summaries.push(`禁${action.name}`);
+            if (!isBatch) setToast(`已禁用：${action.name}`);
+            break;
+          case 'ban_hunter':
+            handleToggleBanHunter(action.hunterId);
+            summaries.push(`禁${action.name}`);
+            if (!isBatch) setToast(`已禁用：${action.name}`);
+            break;
+          case 'lock_hunter':
+            setLockedHunterId(action.hunterId);
+            summaries.push(`锁定${action.name}`);
+            if (!isBatch) setToast(`已锁定：${action.name}`);
+            break;
+          case 'match_control':
+            if (action.action === 'start') setMatchRunning(true);
+            else if (action.action === 'pause') setMatchRunning(false);
+            else handleStartGame();
+            break;
+          default:
+            break;
         }
-        case 'add_reminder': {
-          const newTimer: ActiveTimer = {
-            id: makeId('r'),
-            label: action.label,
-            category: 'reminder',
-            totalSeconds: action.seconds,
-            remainingSeconds: action.seconds,
-            startedAtMatchSec: matchSecondsRef.current,
-            startedAtRealMs: Date.now(),
-            alertBefore: action.seconds >= 20 ? config.defaultAlertBeforeSeconds : 0,
-            warnedBefore: false,
-            alertedReady: false,
-            paused: false,
-          };
-          setActiveTimers((prev) => [newTimer, ...prev]);
+      }
+
+      if (isBatch) {
+        if (hasTimerRecord) {
           playAlertChime('record');
-          speakChinese(`已设置${action.label}，${action.seconds}秒后提醒`, speechEnabledRef.current);
-          setToast(`已设置 ${action.label}（${action.seconds}s）`);
-          break;
         }
-        case 'mark_cipher':
-          setPointState(action.pointId, action.state);
-          break;
-        case 'reset_ciphers':
-          handleResetCiphers();
-          break;
-        case 'announce_ciphers':
-          handleAnnounceCiphers();
-          break;
-        case 'ban_survivor':
-          handleToggleBanSurvivor(action.survivorId);
-          setToast(`已禁用：${action.name}`);
-          break;
-        case 'ban_hunter':
-          handleToggleBanHunter(action.hunterId);
-          setToast(`已禁用：${action.name}`);
-          break;
-        case 'lock_hunter':
-          setLockedHunterId(action.hunterId);
-          setToast(`已锁定：${action.name}`);
-          break;
-        case 'match_control':
-          if (action.action === 'start') setMatchRunning(true);
-          else if (action.action === 'pause') setMatchRunning(false);
-          else handleStartGame();
-          break;
-        default:
-          setToast(`未识别语音：${rawText}`);
+        speakChinese(`已记录${actions.length}项`, speechEnabledRef.current);
+        setToast(`已执行 ${actions.length} 项：${summaries.join('、')}`);
       }
     },
     [

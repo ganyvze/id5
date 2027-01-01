@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DEFAULT_GAME_CONFIG } from '../config/defaultGameConfig';
-import { extractDurationSeconds, parseVoiceCommand } from './voiceParser';
+import { extractDurationSeconds, parseVoiceCommand, parseVoiceCommands } from './voiceParser';
 
 test('extractDurationSeconds parses Chinese and Arabic durations accurately', () => {
   assert.equal(extractDurationSeconds('一分钟后提醒我闪现'), 60);
@@ -159,4 +159,91 @@ test('parseVoiceCommand supports prefix-free bans, homophone fixes, and legacy c
   });
 });
 
+test('parseVoiceCommands extracts multiple continuous ban characters in order with typo fixes and dedupe', () => {
+  const arms = DEFAULT_GAME_CONFIG.maps.find((m) => m.id === 'arms_factory')!;
 
+  const noPunct = parseVoiceCommands('先知祭司歌剧演员', DEFAULT_GAME_CONFIG, arms, null, {
+    preferBan: true,
+  });
+  assert.deepEqual(noPunct, [
+    { type: 'ban_survivor', survivorId: 'seer', name: '先知' },
+    { type: 'ban_survivor', survivorId: 'priestess', name: '祭司' },
+    { type: 'ban_hunter', hunterId: 'opera_singer', name: '歌剧演员' },
+  ]);
+
+  const withTypos = parseVoiceCommands('际司，还有红夫仁和鲜知，先知', DEFAULT_GAME_CONFIG, arms, null, {
+    preferBan: true,
+  });
+  assert.deepEqual(withTypos, [
+    { type: 'ban_survivor', survivorId: 'priestess', name: '祭司' },
+    { type: 'ban_hunter', hunterId: 'bloody_queen', name: '红夫人' },
+    { type: 'ban_survivor', survivorId: 'seer', name: '先知' },
+  ]);
+
+  const chainedMatchBan = parseVoiceCommands('禁先知还有祭司', DEFAULT_GAME_CONFIG, arms, null);
+  assert.deepEqual(chainedMatchBan, [
+    { type: 'ban_survivor', survivorId: 'seer', name: '先知' },
+    { type: 'ban_survivor', survivorId: 'priestess', name: '祭司' },
+  ]);
+});
+
+test('parseVoiceCommands extracts multiple continuous match commands with and without punctuation', () => {
+  const arms = DEFAULT_GAME_CONFIG.maps.find((m) => m.id === 'arms_factory')!;
+
+  const withConnectors = parseVoiceCommands(
+    '大房有电机，小木屋没电机，然后4号修开了，闪现用了',
+    DEFAULT_GAME_CONFIG,
+    arms,
+    null
+  );
+  assert.deepEqual(withConnectors, [
+    { type: 'mark_cipher', pointId: 'af_1', pointName: '大房内', state: 'present' },
+    { type: 'mark_cipher', pointId: 'af_5', pointName: '小木屋', state: 'absent' },
+    { type: 'mark_cipher', pointId: 'af_4', pointName: '中场', state: 'decoded' },
+    { type: 'trigger_trait', traitId: 'blink', customSeconds: undefined, label: '闪现' },
+  ]);
+
+  const noPunct = parseVoiceCommands(
+    '大房有电机小木屋没电机4号修了闪现用了',
+    DEFAULT_GAME_CONFIG,
+    arms,
+    null
+  );
+  assert.deepEqual(noPunct, [
+    { type: 'mark_cipher', pointId: 'af_1', pointName: '大房内', state: 'present' },
+    { type: 'mark_cipher', pointId: 'af_5', pointName: '小木屋', state: 'absent' },
+    { type: 'mark_cipher', pointId: 'af_4', pointName: '中场', state: 'decoded' },
+    { type: 'trigger_trait', traitId: 'blink', customSeconds: undefined, label: '闪现' },
+  ]);
+
+  const sharedIntent = parseVoiceCommands('大房和小木屋都有电机', DEFAULT_GAME_CONFIG, arms, null);
+  assert.deepEqual(sharedIntent, [
+    { type: 'mark_cipher', pointId: 'af_1', pointName: '大房内', state: 'present' },
+    { type: 'mark_cipher', pointId: 'af_5', pointName: '小木屋', state: 'present' },
+  ]);
+
+  const overlapPoints = parseVoiceCommands('大房后有电机大房没电机', DEFAULT_GAME_CONFIG, arms, null);
+  assert.deepEqual(overlapPoints, [
+    { type: 'mark_cipher', pointId: 'af_2', pointName: '大房后', state: 'present' },
+    { type: 'mark_cipher', pointId: 'af_1', pointName: '大房内', state: 'absent' },
+  ]);
+
+  const traitAndSkill = parseVoiceCommands('闪现用了，放水镜', DEFAULT_GAME_CONFIG, arms, 'bloody_queen');
+  assert.deepEqual(traitAndSkill, [
+    { type: 'trigger_trait', traitId: 'blink', customSeconds: undefined, label: '闪现' },
+    {
+      type: 'trigger_skill',
+      ownerName: '红夫人',
+      skillId: 'mirror',
+      skillName: '水镜',
+      cooldown: 15,
+      alertBefore: DEFAULT_GAME_CONFIG.defaultAlertBeforeSeconds,
+    },
+  ]);
+
+  const crossSegmentShared = parseVoiceCommands('大房、小木屋都有电机', DEFAULT_GAME_CONFIG, arms, null);
+  assert.deepEqual(crossSegmentShared, [
+    { type: 'mark_cipher', pointId: 'af_1', pointName: '大房内', state: 'present' },
+    { type: 'mark_cipher', pointId: 'af_5', pointName: '小木屋', state: 'present' },
+  ]);
+});
