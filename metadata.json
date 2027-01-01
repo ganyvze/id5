@@ -1,5 +1,5 @@
 {
-  "name": "庄园智录 — 第五人格对局辅助工具",
+  "name": "第五人格对局辅助工具",
   "description": "面向第五人格玩家的实时对局记录与战术推演工具，支持电机刷点推测、语音记录与提醒、特质与技能冷却计时、Ban位监管预测及可编辑角色配置文件。",
   "requestFramePermissions": ["microphone"],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]

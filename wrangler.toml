@@ -6,8 +6,8 @@ compatibility_date = "2026-01-01"
 # wrangler d1 create idv-tactical-db
 [[d1_databases]]
 binding = "DB"
-database_name = "idv-tactical-db"
-database_id = "YOUR_D1_DATABASE_ID"
+database_name = "id5-db"
+database_id = "434b807d-2740-406c-b574-110066243613"
 
 # 请勿在此处填写明文密码，请使用 Secrets 配置环境变量：
 # wrangler pages secret put SETTINGS_PASSWORD
