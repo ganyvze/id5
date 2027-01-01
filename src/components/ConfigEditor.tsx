@@ -3,6 +3,8 @@ import { Download, RotateCcw, Save, Upload } from 'lucide-react';
 import type { GameConfig } from '../types/game';
 import { validateGameConfig } from '../utils/deduction';
 
+import type { ThemePreference } from '../utils/storage';
+
 interface SaveActionResult {
   ok: boolean;
   error?: string;
@@ -10,9 +12,9 @@ interface SaveActionResult {
 
 interface ConfigEditorProps {
   config: GameConfig;
-  theme: 'light' | 'dark';
+  theme: ThemePreference;
   speechEnabled: boolean;
-  onChangeTheme: (theme: 'light' | 'dark') => void;
+  onChangeTheme: (theme: ThemePreference) => void;
   onChangeSpeechEnabled: (enabled: boolean) => void;
   onSaveConfig: (nextConfig: GameConfig) => Promise<SaveActionResult> | SaveActionResult | void;
   onResetConfig: () => Promise<SaveActionResult> | SaveActionResult | void;
@@ -244,14 +246,14 @@ export function ConfigEditor({
           <div className="flex flex-wrap items-center justify-between gap-4 py-5">
             <div>
               <h3 className="text-sm font-medium text-[var(--text-primary)]">外观主题</h3>
-              <p className="mt-0.5 text-xs text-[var(--text-muted)]">切换浅色或深色界面</p>
+              <p className="mt-0.5 text-xs text-[var(--text-muted)]">切换浅色、深色或跟随系统</p>
             </div>
             <div className="flex items-center gap-1 rounded-lg bg-[var(--bg-subtle)] p-1">
               <button
                 type="button"
                 aria-pressed={theme === 'light'}
                 onClick={() => onChangeTheme('light')}
-                className={`rounded-md px-3.5 py-1.5 text-xs font-medium transition-colors ${
+                className={`rounded-md px-3.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
                   theme === 'light'
                     ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-sm'
                     : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
@@ -263,13 +265,25 @@ export function ConfigEditor({
                 type="button"
                 aria-pressed={theme === 'dark'}
                 onClick={() => onChangeTheme('dark')}
-                className={`rounded-md px-3.5 py-1.5 text-xs font-medium transition-colors ${
+                className={`rounded-md px-3.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
                   theme === 'dark'
                     ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-sm'
                     : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                 }`}
               >
                 深色
+              </button>
+              <button
+                type="button"
+                aria-pressed={theme === 'system'}
+                onClick={() => onChangeTheme('system')}
+                className={`rounded-md px-3.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
+                  theme === 'system'
+                    ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-sm'
+                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                }`}
+              >
+                跟随系统
               </button>
             </div>
           </div>

@@ -1,7 +1,9 @@
 import {
   createSessionToken,
+  ensureD1Tables,
   getActiveCredential,
   hashPassword,
+  isMissingTableError,
   jsonResponse,
 } from '../../_lib/security';
 import type { PagesContext } from '../../_lib/types';
@@ -36,11 +38,29 @@ export const onRequestPost = async (context: PagesContext): Promise<Response> =>
   const hashed = await hashPassword(password);
   const now = new Date().toISOString();
 
-  await env.DB.prepare(
-    'INSERT OR IGNORE INTO app_meta (key, value, updated_at) VALUES (?, ?, ?)'
-  )
-    .bind('settings_password_hash', hashed, now)
-    .run();
+  const writeHash = async () => {
+    await env.DB!.prepare(
+      'INSERT OR IGNORE INTO app_meta (key, value, updated_at) VALUES (?, ?, ?)'
+    )
+      .bind('settings_password_hash', hashed, now)
+      .run();
+  };
+
+  try {
+    try {
+      await writeHash();
+    } catch (firstErr) {
+      if (isMissingTableError(firstErr)) {
+        await ensureD1Tables(env.DB);
+        await writeHash();
+      } else {
+        throw firstErr;
+      }
+    }
+  } catch (err) {
+    console.error('Failed to initialize password hash in D1:', err);
+    return jsonResponse({ ok: false, error: '写入管理密码失败，请检查 D1 数据库配置' }, 500);
+  }
 
   const updated = await getActiveCredential(env);
   if (updated.storedHash !== hashed || !updated.signingSecret) {

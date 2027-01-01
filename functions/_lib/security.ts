@@ -153,6 +153,26 @@ export function jsonResponse(data: unknown, status = 200): Response {
   });
 }
 
+export function isMissingTableError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err ?? '');
+  return /no such table/i.test(msg);
+}
+
+export async function ensureD1Tables(db: {
+  prepare: (q: string) => { run: () => Promise<unknown> };
+}): Promise<void> {
+  await db
+    .prepare(
+      'CREATE TABLE IF NOT EXISTS app_config (id TEXT PRIMARY KEY, payload TEXT NOT NULL, updated_at TEXT NOT NULL)'
+    )
+    .run();
+  await db
+    .prepare(
+      'CREATE TABLE IF NOT EXISTS app_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL)'
+    )
+    .run();
+}
+
 export async function getActiveCredential(env: {
   SETTINGS_PASSWORD?: string;
   DB?: { prepare: (q: string) => { bind: (...v: unknown[]) => { first: <T>() => Promise<T | null> } } };

@@ -41,6 +41,7 @@ import {
   loadUserPreferences,
   saveThemePreference,
   saveUserPreferences,
+  type ThemePreference,
 } from './utils/storage';
 import { parseVoiceCommand } from './utils/voiceParser';
 
@@ -53,7 +54,7 @@ function makeId(prefix: string): string {
 export default function App() {
   const [config, setConfig] = useState<GameConfig>(() => loadStoredConfig());
   const [storageMode, setStorageMode] = useState<StorageMode>('demo');
-  const [theme, setTheme] = useState<'light' | 'dark'>(() => loadThemePreference());
+  const [theme, setTheme] = useState<ThemePreference>(() => loadThemePreference());
   const [prefs, setPrefs] = useState(() => loadUserPreferences());
 
   // 设置密码认证态（令牌仅驻留内存，绝不写入 localStorage/sessionStorage）
@@ -98,12 +99,23 @@ export default function App() {
 
   useEffect(() => {
     const root = document.documentElement;
-    if (theme === 'dark') {
-      root.classList.add('dark');
-    } else {
-      root.classList.remove('dark');
-    }
+    const media = window.matchMedia('(prefers-color-scheme: dark)');
+
+    const applyTheme = () => {
+      const isDark = theme === 'dark' || (theme === 'system' && media.matches);
+      if (isDark) {
+        root.classList.add('dark');
+      } else {
+        root.classList.remove('dark');
+      }
+    };
+
+    applyTheme();
     saveThemePreference(theme);
+
+    if (theme !== 'system') return;
+    media.addEventListener('change', applyTheme);
+    return () => media.removeEventListener('change', applyTheme);
   }, [theme]);
 
   useEffect(() => {
@@ -636,9 +648,7 @@ export default function App() {
             返回
           </button>
           <span className="text-sm font-semibold text-[var(--text-primary)]">设置</span>
-          <span className="min-w-16 text-right text-xs text-[var(--text-muted)] whitespace-nowrap">
-            {storageMode === 'd1' ? 'D1 数据库' : '演示模式'}
-          </span>
+          <div className="w-16" aria-hidden="true" />
         </header>
 
         <main className="px-4 py-6 sm:px-6 sm:py-8">

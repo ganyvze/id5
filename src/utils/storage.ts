@@ -33,16 +33,19 @@ export function resetStoredConfig(): void {
   window.localStorage.removeItem(CONFIG_KEY);
 }
 
-export function loadThemePreference(): 'dark' | 'light' {
+export type ThemePreference = 'light' | 'dark' | 'system';
+
+export function loadThemePreference(): ThemePreference {
   try {
     const raw = window.localStorage.getItem(THEME_KEY);
-    return raw === 'dark' ? 'dark' : 'light';
+    if (raw === 'dark' || raw === 'light' || raw === 'system') return raw;
+    return 'system';
   } catch {
-    return 'light';
+    return 'system';
   }
 }
 
-export function saveThemePreference(theme: 'dark' | 'light'): void {
+export function saveThemePreference(theme: ThemePreference): void {
   window.localStorage.setItem(THEME_KEY, theme);
 }
 
